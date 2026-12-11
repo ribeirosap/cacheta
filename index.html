@@ -1,0 +1,2131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#163829" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Cacheta" />
+  <title>Cacheta • Jogo de Cartas (CPU & Online)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #163829;
+      background-image: radial-gradient(circle at 50% 45%, #22543d 0%, #133023 100%);
+      color: #f8fafc;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Estilo das Cartas */
+    .playing-card {
+      background: #ffffff;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0,0,0,0.08);
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease, margin 0.18s ease;
+      position: relative;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .playing-card:hover {
+      transform: translateY(-4px);
+    }
+
+    .playing-card.selected {
+      transform: translateY(-18px) !important;
+      box-shadow: 0 12px 20px rgba(0, 0, 0, 0.45), 0 0 0 2.5px #facc15;
+      z-index: 30 !important;
+    }
+
+    /* Destaque para Coringa */
+    .playing-card.joker-card {
+      background: linear-gradient(155deg, #fffbeb 0%, #fef08a 100%);
+      box-shadow: 0 6px 14px rgba(234, 179, 8, 0.45), inset 0 0 0 2.5px #d97706;
+    }
+
+    /* Verso da carta */
+    .card-back {
+      background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+      border: 2px solid #ffffff;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-back::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background-image: radial-gradient(rgba(255,255,255,0.18) 1px, transparent 1px);
+      background-size: 8px 8px;
+    }
+
+    /* Brilho pulsante para indicar ação */
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.65); }
+      70% { box-shadow: 0 0 0 10px rgba(250, 204, 21, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+    }
+
+    .action-highlight {
+      animation: pulseRing 1.8s infinite;
+      border-color: #facc15 !important;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.92); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .animate-pop {
+      animation: popIn 0.22s ease-out forwards;
+    }
+
+    /* Ajuste responsivo automático para as cartas caberem inteiras no smartphone */
+    .hand-card-responsive {
+      width: clamp(2.85rem, 12.2vw, 5.1rem);
+      height: clamp(4.7rem, 13.5vh, 7.2rem);
+      margin-left: clamp(-1.35rem, -3.4vw, -0.45rem);
+    }
+    .hand-card-responsive.hand-ten {
+      width: clamp(2.65rem, 11.4vw, 5rem);
+      margin-left: clamp(-1.45rem, -3.8vw, -0.55rem);
+    }
+    .hand-card-responsive:first-child {
+      margin-left: 0 !important;
+    }
+  </style>
+</head>
+<body class="justify-between">
+
+  <!-- TOPO: Placar, Vira/Coringa e Controles Discretos -->
+  <header class="w-full max-w-4xl mx-auto px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 z-20">
+    <!-- Placar -->
+    <div class="flex items-center gap-2 sm:gap-3 bg-black/25 backdrop-blur-sm px-3 py-1.5 rounded-xl border border-white/10">
+      <div class="flex items-center gap-1.5">
+        <span class="text-xs uppercase tracking-wider text-emerald-200/80 font-semibold">Você</span>
+        <span id="player-score" class="text-base sm:text-lg font-extrabold text-white bg-emerald-600/80 px-2 py-0.5 rounded-lg">0</span>
+      </div>
+      <span class="text-white/30 font-bold text-xs">VS</span>
+      <div class="flex items-center gap-1.5">
+        <span id="cpu-score" class="text-base sm:text-lg font-extrabold text-white bg-slate-700/80 px-2 py-0.5 rounded-lg">0</span>
+        <span id="opponent-label" class="text-xs uppercase tracking-wider text-emerald-200/80 font-semibold">CPU</span>
+      </div>
+      <span id="target-score-pill" class="text-[10px] sm:text-xs font-bold text-amber-300 bg-black/35 px-1.5 py-0.5 rounded border border-amber-400/25" title="Meta de pontos da partida">
+        Meta: 10
+      </span>
+    </div>
+
+    <!-- Indicador Compacto: Vira & Coringa -->
+    <div class="flex items-center gap-2 bg-black/30 backdrop-blur-sm px-2.5 py-1 rounded-xl border border-amber-400/25">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] text-emerald-200/80 font-medium hidden sm:inline">Vira:</span>
+        <div id="vira-badge" class="bg-white text-slate-900 font-bold text-xs sm:text-sm px-2 py-0.5 rounded-md shadow-sm flex items-center gap-0.5">
+          --
+        </div>
+      </div>
+      <span class="text-white/20">|</span>
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] text-amber-300 font-semibold">Coringa:</span>
+        <div id="joker-badge" class="bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm px-2 py-0.5 rounded-md shadow-sm flex items-center gap-0.5">
+          --
+        </div>
+      </div>
+    </div>
+
+    <!-- Botões de Utilidade -->
+    <div class="flex items-center gap-1.5">
+      <button id="btn-install-app" title="Instalar no Celular / PC" class="hidden p-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition active:scale-95 px-2.5 flex items-center gap-1 shadow">
+        <span>📲</span>
+        <span>Instalar</span>
+      </button>
+      <button id="btn-mode-menu" title="Modo de Jogo (CPU / Online)" class="p-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/35 text-amber-200 text-xs font-bold transition active:scale-95 px-2.5 flex items-center gap-1">
+        <span id="mode-indicator-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="mode-indicator-text">CPU</span>
+      </button>
+      <button id="btn-sound" title="Alternar Som" class="p-2 rounded-xl bg-black/25 hover:bg-black/40 border border-white/10 text-emerald-100 transition active:scale-95">
+        <svg id="icon-sound-on" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+        </svg>
+        <svg id="icon-sound-off" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-rose-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+        </svg>
+      </button>
+      <button id="btn-rules" title="Regras Rápidas" class="p-2 rounded-xl bg-black/25 hover:bg-black/40 border border-white/10 text-emerald-100 font-bold text-xs sm:text-sm transition active:scale-95 px-2.5">
+        ?
+      </button>
+    </div>
+  </header>
+
+  <!-- ÁREA CENTRAL: Mesa (Oponente, Montes e Status) -->
+  <main class="flex-1 w-full max-w-4xl mx-auto px-3 flex flex-col items-center justify-evenly z-10">
+    
+    <!-- Oponente (CPU ou Jogador Online) -->
+    <div class="flex flex-col items-center gap-1.5">
+      <div id="cpu-hand" class="flex items-center justify-center -space-x-3 sm:-space-x-2">
+        <!-- Cartas viradas do oponente -->
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="cpu-status-tag" class="text-[11px] font-medium text-emerald-200/75 bg-black/20 px-2.5 py-0.5 rounded-full">
+          CPU • 9 cartas
+        </span>
+        <button id="btn-room-pill" class="hidden text-[11px] font-bold text-amber-300 bg-black/35 border border-amber-400/30 px-2.5 py-0.5 rounded-full hover:bg-black/50 transition">
+          Sala: <span id="active-room-code">----</span> 📋
+        </button>
+      </div>
+    </div>
+
+    <!-- Área Central: Monte de Compra (com Vira visível) & Lixo -->
+    <div class="flex items-center justify-center gap-8 sm:gap-14 my-1">
+      
+      <!-- Monte de Compra + Carta Vira aberta por baixo/ao lado -->
+      <div class="flex flex-col items-center gap-1.5">
+        <div class="relative flex items-center">
+          <!-- Carta Vira física virada para cima sobressaindo à esquerda do monte -->
+          <div id="vira-table-card" class="playing-card w-16 h-24 sm:w-20 sm:h-28 p-1.5 -mr-9 sm:-mr-11 -rotate-12 shadow-lg border border-amber-300/80 pointer-events-none select-none z-0">
+          </div>
+
+          <!-- Monte de Compra por cima -->
+          <button id="deck-pile" class="relative z-10 w-20 h-28 sm:w-24 sm:h-34 rounded-xl card-back flex items-center justify-center transition transform active:scale-95 focus:outline-none">
+            <div class="z-10 bg-blue-950/85 border border-white/25 px-2 py-0.5 rounded-md text-center">
+              <span class="block text-[10px] uppercase tracking-wider text-blue-200 font-semibold">Monte</span>
+              <span id="deck-count" class="text-xs sm:text-sm font-bold text-white">85</span>
+            </div>
+          </button>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] font-medium">
+          <span class="text-amber-300/90">Vira</span>
+          <span class="text-white/30">•</span>
+          <span class="text-emerald-100/75">Comprar</span>
+        </div>
+      </div>
+
+      <!-- Monte de Descarte (Lixo) -->
+      <div class="flex flex-col items-center gap-1.5">
+        <div id="discard-slot" class="relative w-20 h-28 sm:w-24 sm:h-34 rounded-xl border-2 border-dashed border-white/25 bg-black/15 flex items-center justify-center transition">
+          <span class="text-xs text-white/35 font-medium">Vazio</span>
+        </div>
+        <span class="text-[11px] text-emerald-100/75 font-medium">Lixo</span>
+      </div>
+
+    </div>
+
+    <!-- Barra de Instrução / Feedback Limpa -->
+    <div class="w-full max-w-md text-center">
+      <div id="status-banner" class="inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-black/30 border border-white/10 text-xs sm:text-sm font-medium text-emerald-50 shadow-sm transition-all">
+        <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span id="status-text">Sua vez: compre do Monte ou do Lixo</span>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- BASE: Mão do Jogador e Botões de Ação -->
+  <footer class="w-full max-w-4xl mx-auto px-2 sm:px-4 pb-3 pt-1 flex flex-col items-center gap-2.5 z-20">
+    
+    <!-- Controles de Reordenação Rápida (quando 1 carta está selecionada) -->
+    <div id="reorder-bar" class="h-8 flex items-center justify-center gap-2 transition-opacity duration-150 opacity-0 pointer-events-none">
+      <button id="btn-move-left" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 active:scale-95 text-xs font-semibold text-white flex items-center gap-1 border border-white/15">
+        <span>◀</span> Mover
+      </button>
+      <span class="text-[11px] text-emerald-200/80">Organizar carta</span>
+      <button id="btn-move-right" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 active:scale-95 text-xs font-semibold text-white flex items-center gap-1 border border-white/15">
+        Mover <span>▶</span>
+      </button>
+    </div>
+
+    <!-- Mão do Jogador -->
+    <div class="w-full flex justify-center overflow-visible">
+      <div id="player-hand" class="w-full flex items-end justify-center pt-5 pb-1 px-1">
+        <!-- Cartas renderizadas via JS -->
+      </div>
+    </div>
+
+    <!-- Barra de Botões Principais -->
+    <div class="w-full max-w-lg grid grid-cols-3 gap-2 sm:gap-3 px-1">
+      <button id="btn-sort" class="py-2.5 px-3 rounded-xl bg-white/12 hover:bg-white/20 active:scale-95 border border-white/15 text-xs sm:text-sm font-semibold text-emerald-50 transition flex items-center justify-center gap-1.5">
+        <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
+        </svg>
+        <span id="sort-label">Ordenar</span>
+      </button>
+
+      <button id="btn-discard" disabled class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-white/10 disabled:text-white/35 disabled:border-white/5 text-slate-950 font-bold text-xs sm:text-sm transition active:scale-95 shadow-md disabled:shadow-none">
+        Descartar
+      </button>
+
+      <button id="btn-bater" disabled class="py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-white/10 disabled:text-white/35 disabled:border-white/5 text-slate-950 font-extrabold text-xs sm:text-sm transition active:scale-95 shadow-md disabled:shadow-none">
+        Bater!
+      </button>
+    </div>
+  </footer>
+
+  <!-- MODAL INICIAL: Escolha do Modo de Jogo (CPU ou Online) -->
+  <div id="modal-lobby" class="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50">
+    <div class="bg-[#173628] border border-white/15 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-pop">
+      <div class="flex items-center justify-between mb-1">
+        <h1 class="text-xl sm:text-2xl font-extrabold text-white">Cacheta</h1>
+        <button id="btn-close-lobby" class="hidden text-white/60 hover:text-white text-xl font-bold px-2">&times;</button>
+      </div>
+      <p class="text-xs sm:text-sm text-emerald-200/80 mb-4">Escolha como deseja jogar:</p>
+
+      <!-- Seletor de Meta de Pontos da Partida -->
+      <div class="bg-black/25 border border-white/10 rounded-xl p-3 mb-4 flex items-center justify-between gap-2">
+        <div>
+          <span class="block text-xs font-bold text-white">Pontos da Partida</span>
+          <span class="block text-[11px] text-emerald-200/75">9 cartas = +1 pt • 10 cartas = +3 pts</span>
+        </div>
+        <select id="select-target-points" class="bg-slate-900 border border-amber-400/40 rounded-lg px-3 py-1.5 text-sm font-extrabold text-amber-300 focus:outline-none">
+          <option value="5">5 pts</option>
+          <option value="10" selected>10 pts</option>
+          <option value="12">12 pts</option>
+          <option value="15">15 pts</option>
+          <option value="20">20 pts</option>
+        </select>
+      </div>
+
+      <!-- Opção 1: Contra CPU -->
+      <button id="btn-play-cpu" class="w-full p-4 mb-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-left transition active:scale-98 flex items-center justify-between shadow-lg">
+        <div>
+          <span class="block text-base sm:text-lg">Jogar contra a CPU</span>
+          <span class="block text-xs font-medium text-emerald-950/80">Partida rápida individual • Mãos inéditas</span>
+        </div>
+        <span class="text-2xl">🤖</span>
+      </button>
+
+      <!-- Divisor -->
+      <div class="relative my-4 flex items-center justify-center">
+        <div class="border-t border-white/15 w-full"></div>
+        <span class="bg-[#173628] px-3 text-[11px] uppercase tracking-wider text-emerald-200/60 font-semibold">Ou Multiplayer Online</span>
+        <div class="border-t border-white/15 w-full"></div>
+      </div>
+
+      <!-- Opção 2: Criar Sala Online -->
+      <div class="bg-black/25 border border-white/10 rounded-xl p-3.5 mb-3">
+        <button id="btn-create-room" class="w-full py-2.5 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition active:scale-95 shadow">
+          Criar Sala Online
+        </button>
+
+        <!-- Painel de sala criada aguardando amigo -->
+        <div id="created-room-box" class="hidden mt-3 pt-3 border-t border-white/10 text-center">
+          <p class="text-xs text-emerald-200/80 mb-1.5">Envie este código para o outro jogador:</p>
+          <div class="flex items-center justify-center gap-2">
+            <span id="display-room-code" class="text-2xl font-black tracking-widest text-amber-300 bg-black/40 px-4 py-1.5 rounded-lg border border-amber-400/30 select-all">----</span>
+            <button id="btn-copy-code" class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-white transition">
+              Copiar
+            </button>
+          </div>
+          <p id="waiting-guest-msg" class="text-[11px] text-amber-200/90 mt-2 animate-pulse">Aguardando o segundo jogador entrar...</p>
+        </div>
+      </div>
+
+      <!-- Opção 3: Entrar em Sala Existente -->
+      <div class="bg-black/25 border border-white/10 rounded-xl p-3.5">
+        <label class="block text-xs font-semibold text-emerald-200/85 mb-2">Entrar com código de sala:</label>
+        <div class="flex gap-2">
+          <input id="input-room-code" type="text" maxlength="6" placeholder="Ex: A7K2" class="flex-1 bg-black/40 border border-white/20 rounded-lg px-3 py-2 text-center font-extrabold uppercase tracking-widest text-white placeholder-white/30 focus:outline-none focus:border-amber-400" />
+          <button id="btn-join-room" class="px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm transition active:scale-95">
+            Entrar
+          </button>
+        </div>
+        <p id="lobby-error-msg" class="hidden text-xs text-rose-300 mt-2 font-medium"></p>
+      </div>
+
+      <!-- Opção 4: Instalar no Celular / PC -->
+      <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+        <span class="text-[11px] text-emerald-200/75">Quer jogar em tela cheia como app?</span>
+        <button id="btn-lobby-install" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-amber-200 border border-amber-400/30 transition active:scale-95 whitespace-nowrap">
+          📲 Instalar App
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Fim de Rodada / Vitória -->
+  <div id="modal-round" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#183a2b] border border-white/15 rounded-2xl max-w-md w-full p-6 text-center shadow-2xl animate-pop">
+      <div id="modal-icon" class="w-12 h-12 mx-auto mb-3 rounded-full bg-amber-400/20 text-amber-300 flex items-center justify-center text-2xl font-bold">
+        ★
+      </div>
+      <h2 id="modal-title" class="text-xl sm:text-2xl font-extrabold text-white mb-1">Você Bateu!</h2>
+      <p id="modal-subtitle" class="text-xs sm:text-sm text-emerald-200/80 mb-4">Veja os jogos formados nesta rodada:</p>
+
+      <div id="modal-melds" class="bg-black/25 rounded-xl p-3 mb-5 space-y-2 text-left border border-white/10">
+        <!-- Jogos formados exibidos aqui -->
+      </div>
+
+      <button id="btn-next-round" class="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm sm:text-base transition active:scale-95 shadow-lg">
+        Próxima Rodada
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: Regras Rápidas -->
+  <div id="modal-rules" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#183a2b] border border-white/15 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-pop">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-extrabold text-white">Como Jogar Cacheta</h2>
+        <button id="btn-close-rules" class="text-white/60 hover:text-white text-xl font-bold px-2">&times;</button>
+      </div>
+      <ul class="space-y-2.5 text-xs sm:text-sm text-emerald-100/90 leading-relaxed">
+        <li>• <strong>Bater com 9 cartas (+1 ponto):</strong> Forme jogos válidos com 9 cartas (trincas ou sequências de 3+ cartas) e descarte a 10ª carta para bater.</li>
+        <li>• <strong>Bater com 10 cartas (+3 pontos):</strong> Forme jogos válidos usando todas as <strong>10 cartas</strong> da mão (ex: 3+3+4, 4+6 ou 5+5), sem sobrar descarte!</li>
+        <li>• <strong>Trinca:</strong> 3 ou 4 cartas de mesmo valor e <em>naipes diferentes</em> (ex: 7♠ 7♥ 7♣).</li>
+        <li>• <strong>Sequência:</strong> 3 ou mais cartas seguidas do <em>mesmo naipe</em> (ex: A♥ 2♥ 3♥ ou Q♠ K♠ A♠).</li>
+        <li>• <strong>Coringa:</strong> É a carta imediatamente superior no <em>mesmo naipe da Vira</em>. Ele substitui qualquer carta e fica marcado em dourado.</li>
+        <li>• <strong>Vitória:</strong> Vence a partida quem atingir primeiro a <strong>meta de pontos</strong> definida (padrão: 10 pontos).</li>
+      </ul>
+      <button id="btn-ok-rules" class="mt-5 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+        Entendi
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: Instruções de Instalação no Celular -->
+  <div id="modal-install-help" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#173628] border border-white/15 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-pop">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-extrabold text-white">Instalar no Celular</h2>
+        <button id="btn-close-install-help" class="text-white/60 hover:text-white text-xl font-bold px-2">&times;</button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm text-emerald-100/90 leading-relaxed">
+        <p>Como este arquivo é um <strong>Web App (PWA)</strong>, você não precisa baixar APK de fora da loja. Instale direto pelo navegador em 2 passos:</p>
+        <div class="bg-black/25 p-3 rounded-xl border border-white/10">
+          <p class="font-bold text-amber-300 mb-1">No Android (Google Chrome):</p>
+          <p>1. Toque nos <strong>3 pontinhos (⋮)</strong> no canto superior direito do Chrome.<br>2. Toque em <strong>"Adicionar à tela inicial"</strong> ou <strong>"Instalar aplicativo"</strong>.</p>
+        </div>
+        <div class="bg-black/25 p-3 rounded-xl border border-white/10">
+          <p class="font-bold text-amber-300 mb-1">No iPhone / iPad (Safari):</p>
+          <p>1. Toque no ícone de <strong>Compartilhar (□↑)</strong> na barra inferior.<br>2. Role para baixo e toque em <strong>"Adicionar à Tela de Início"</strong>.</p>
+        </div>
+      </div>
+      <button id="btn-ok-install-help" class="mt-5 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+        Entendi
+      </button>
+    </div>
+  </div>
+
+  <!-- TOAST DISCRETO DE AVISO -->
+  <div id="toast-msg" class="fixed top-16 left-1/2 -translate-x-1/2 bg-slate-900/95 text-amber-200 border border-amber-400/40 px-4 py-2 rounded-full text-xs font-semibold shadow-xl opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+    Código copiado!
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /**
+     * CACHETA - Motor Completo (Modo CPU + Modo Multiplayer Online em Tempo Real)
+     * 2 baralhos (104 cartas), Vira + Coringa destacado, trava anti-repetição de mãos
+     * em memória e sincronização online via Firestore.
+     */
+
+    // --- CONSTANTES E DEFINIÇÕES ---
+    const SUITS = [
+      { id: 'S', symbol: '♠', name: 'Espadas', color: 'text-slate-900' },
+      { id: 'H', symbol: '♥', name: 'Copas',   color: 'text-rose-600' },
+      { id: 'C', symbol: '♣', name: 'Paus',    color: 'text-slate-900' },
+      { id: 'D', symbol: '♦', name: 'Ouros',   color: 'text-rose-600' }
+    ];
+
+    const RANKS = [
+      { val: 1,  label: 'A' },
+      { val: 2,  label: '2' },
+      { val: 3,  label: '3' },
+      { val: 4,  label: '4' },
+      { val: 5,  label: '5' },
+      { val: 6,  label: '6' },
+      { val: 7,  label: '7' },
+      { val: 8,  label: '8' },
+      { val: 9,  label: '9' },
+      { val: 10, label: '10' },
+      { val: 11, label: 'J' },
+      { val: 12, label: 'Q' },
+      { val: 13, label: 'K' }
+    ];
+
+    // Registro em memória das assinaturas de mãos já sorteadas para evitar repetição
+    const dealtSignaturesHistory = new Set();
+
+    // --- INICIALIZAÇÃO DO BACKEND ONLINE (FIRESTORE OU PEERJS P2P PARA GITHUB PAGES) ---
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let onlineDriver = 'NONE'; // 'FIREBASE' | 'PEERJS'
+    let peerInstance = null;
+    let peerConn = null;
+    let latestRoomSnapshot = null;
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'cacheta-online-default';
+
+    async function initOnlineBackend() {
+      // 1) Tenta Firestore se estiver no ambiente integrado
+      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+        try {
+          const firebaseConfig = JSON.parse(__firebase_config);
+          const app = initializeApp(firebaseConfig);
+          auth = getAuth(app);
+          db = getFirestore(app);
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+          onlineDriver = 'FIREBASE';
+          return true;
+        } catch (err) {
+          console.warn("Fallback para conexão P2P direta:", err);
+        }
+      }
+
+      // 2) Modo P2P Direto (funciona no GitHub Pages / Vercel / qualquer hospedagem sem configuração)
+      if (typeof window.Peer !== 'undefined') {
+        onlineDriver = 'PEERJS';
+        return true;
+      }
+
+      return false;
+    }
+
+    // --- ÁUDIO SINTETIZADO LEVE (Web Audio API) ---
+    class SoundFX {
+      constructor() {
+        this.enabled = true;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) this.ctx = new AudioContext();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(freq, type, duration, vol = 0.08) {
+        if (!this.enabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+      }
+
+      cardFlip() { this.playTone(520, 'triangle', 0.07, 0.06); }
+      cardSelect() { this.playTone(680, 'sine', 0.05, 0.04); }
+      cardDiscard() { this.playTone(340, 'triangle', 0.09, 0.07); }
+      winRound() {
+        this.playTone(523.25, 'sine', 0.15, 0.08);
+        setTimeout(() => this.playTone(659.25, 'sine', 0.15, 0.08), 110);
+        setTimeout(() => this.playTone(783.99, 'sine', 0.3, 0.09), 220);
+      }
+      loseRound() {
+        this.playTone(392.00, 'sawtooth', 0.18, 0.05);
+        setTimeout(() => this.playTone(311.13, 'sawtooth', 0.28, 0.05), 160);
+      }
+    }
+
+    const sfx = new SoundFX();
+
+    // --- ESTADO GLOBAL DO JOGO ---
+    const state = {
+      mode: 'CPU',          // 'CPU' | 'ONLINE'
+      onlineRole: null,     // 'HOST' | 'GUEST'
+      roomCode: null,
+      roomUnsub: null,
+      roundNumber: 1,
+      lastShownRoundModal: 0,
+
+      targetPoints: 10,
+      playerScore: 0,
+      opponentScore: 0,
+      deck: [],
+      discardPile: [],
+      vira: null,
+      jokerDef: null,
+      playerHand: [],
+      opponentHand: [],     // Em modo CPU tem as cartas; em modo ONLINE tem as cartas do oponente sincronizadas
+      turn: 'PLAYER',       // 'PLAYER' | 'OPPONENT' | 'ROUND_OVER'
+      phase: 'DRAW',        // 'DRAW' | 'DISCARD'
+      selectedCardId: null,
+      sortMode: 'SUIT',     // 'SUIT' | 'RANK'
+      draggedIndex: null,
+      matchOver: false,
+      lastRoundWinner: null,
+      lastRoundMelds: []
+    };
+
+    // --- ELEMENTOS DO DOM ---
+    const el = {
+      playerScore: document.getElementById('player-score'),
+      cpuScore: document.getElementById('cpu-score'),
+      opponentLabel: document.getElementById('opponent-label'),
+      targetScorePill: document.getElementById('target-score-pill'),
+      selectTargetPoints: document.getElementById('select-target-points'),
+      viraBadge: document.getElementById('vira-badge'),
+      jokerBadge: document.getElementById('joker-badge'),
+      viraTableCard: document.getElementById('vira-table-card'),
+      cpuHand: document.getElementById('cpu-hand'),
+      cpuStatusTag: document.getElementById('cpu-status-tag'),
+      btnRoomPill: document.getElementById('btn-room-pill'),
+      activeRoomCode: document.getElementById('active-room-code'),
+      deckPile: document.getElementById('deck-pile'),
+      deckCount: document.getElementById('deck-count'),
+      discardSlot: document.getElementById('discard-slot'),
+      statusText: document.getElementById('status-text'),
+      statusDot: document.getElementById('status-dot'),
+      playerHand: document.getElementById('player-hand'),
+      reorderBar: document.getElementById('reorder-bar'),
+      btnMoveLeft: document.getElementById('btn-move-left'),
+      btnMoveRight: document.getElementById('btn-move-right'),
+      btnSort: document.getElementById('btn-sort'),
+      sortLabel: document.getElementById('sort-label'),
+      btnDiscard: document.getElementById('btn-discard'),
+      btnBater: document.getElementById('btn-bater'),
+      modalRound: document.getElementById('modal-round'),
+      modalIcon: document.getElementById('modal-icon'),
+      modalTitle: document.getElementById('modal-title'),
+      modalSubtitle: document.getElementById('modal-subtitle'),
+      modalMelds: document.getElementById('modal-melds'),
+      btnNextRound: document.getElementById('btn-next-round'),
+      modalRules: document.getElementById('modal-rules'),
+      btnRules: document.getElementById('btn-rules'),
+      btnCloseRules: document.getElementById('btn-close-rules'),
+      btnOkRules: document.getElementById('btn-ok-rules'),
+      btnSound: document.getElementById('btn-sound'),
+      iconSoundOn: document.getElementById('icon-sound-on'),
+      iconSoundOff: document.getElementById('icon-sound-off'),
+      // Lobby & Modo
+      modalLobby: document.getElementById('modal-lobby'),
+      btnCloseLobby: document.getElementById('btn-close-lobby'),
+      btnModeMenu: document.getElementById('btn-mode-menu'),
+      modeIndicatorDot: document.getElementById('mode-indicator-dot'),
+      modeIndicatorText: document.getElementById('mode-indicator-text'),
+      btnPlayCpu: document.getElementById('btn-play-cpu'),
+      btnCreateRoom: document.getElementById('btn-create-room'),
+      createdRoomBox: document.getElementById('created-room-box'),
+      displayRoomCode: document.getElementById('display-room-code'),
+      btnCopyCode: document.getElementById('btn-copy-code'),
+      waitingGuestMsg: document.getElementById('waiting-guest-msg'),
+      inputRoomCode: document.getElementById('input-room-code'),
+      btnJoinRoom: document.getElementById('btn-join-room'),
+      lobbyErrorMsg: document.getElementById('lobby-error-msg'),
+      toastMsg: document.getElementById('toast-msg'),
+      btnInstallApp: document.getElementById('btn-install-app'),
+      btnLobbyInstall: document.getElementById('btn-lobby-install'),
+      modalInstallHelp: document.getElementById('modal-install-help'),
+      btnCloseInstallHelp: document.getElementById('btn-close-install-help'),
+      btnOkInstallHelp: document.getElementById('btn-ok-install-help')
+    };
+
+    function showToast(msg) {
+      el.toastMsg.textContent = msg;
+      el.toastMsg.classList.remove('opacity-0');
+      setTimeout(() => el.toastMsg.classList.add('opacity-0'), 2200);
+    }
+
+    function copyTextToClipboard(text) {
+      const tempInput = document.createElement('input');
+      tempInput.value = text;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast(`Código ${text} copiado!`);
+    }
+
+    // --- BARALHO E UTILITÁRIOS DE CARTAS (COM TRAVA ANTI-REPETIÇÃO) ---
+    function createDoubleDeck() {
+      const cards = [];
+      let uid = 1;
+      for (let deckIdx = 0; deckIdx < 2; deckIdx++) {
+        for (const suit of SUITS) {
+          for (const rank of RANKS) {
+            cards.push({
+              id: `c_${uid++}`,
+              suit: suit.id,
+              val: rank.val,
+              label: rank.label
+            });
+          }
+        }
+      }
+      return shuffle(cards);
+    }
+
+    function shuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function buildUniqueDeal() {
+      let attempts = 0;
+      while (attempts < 40) {
+        const deck = createDoubleDeck();
+        const p1 = [];
+        const p2 = [];
+        for (let i = 0; i < 9; i++) {
+          p1.push(deck.pop());
+          p2.push(deck.pop());
+        }
+        const vira = deck.pop();
+        const sig = `${vira.suit}${vira.val}|` +
+          p1.map(c => `${c.suit}${c.val}`).sort().join(',') + '|' +
+          p2.map(c => `${c.suit}${c.val}`).sort().join(',');
+
+        if (!dealtSignaturesHistory.has(sig)) {
+          dealtSignaturesHistory.add(sig);
+          return { deck, p1, p2, vira };
+        }
+        attempts++;
+      }
+      const fallbackDeck = createDoubleDeck();
+      const p1 = [], p2 = [];
+      for (let i = 0; i < 9; i++) { p1.push(fallbackDeck.pop()); p2.push(fallbackDeck.pop()); }
+      return { deck: fallbackDeck, p1, p2, vira: fallbackDeck.pop() };
+    }
+
+    function getSuitObj(suitId) {
+      return SUITS.find(s => s.id === suitId);
+    }
+
+    function getRankLabel(val) {
+      return RANKS.find(r => r.val === val)?.label || '';
+    }
+
+    function isJoker(card) {
+      if (!card || !state.jokerDef) return false;
+      return card.suit === state.jokerDef.suit && card.val === state.jokerDef.val;
+    }
+
+    function formatCardShort(card) {
+      const s = getSuitObj(card.suit);
+      return `<span class="${s.color}">${card.label}${s.symbol}</span>`;
+    }
+
+    // --- MODO CPU: INÍCIO DE PARTIDA E RODADA ---
+    function startCpuMatch() {
+      if (state.roomUnsub) {
+        state.roomUnsub();
+        state.roomUnsub = null;
+      }
+      state.mode = 'CPU';
+      state.onlineRole = null;
+      state.roomCode = null;
+      state.targetPoints = Number(el.selectTargetPoints.value) || 10;
+      state.playerScore = 0;
+      state.opponentScore = 0;
+      state.matchOver = false;
+      state.roundNumber = 1;
+
+      el.modalLobby.classList.add('hidden');
+      el.btnCloseLobby.classList.remove('hidden');
+      startCpuRound();
+    }
+
+    function startCpuRound() {
+      const { deck, p1, p2, vira } = buildUniqueDeal();
+      state.deck = deck;
+      state.playerHand = p1;
+      state.opponentHand = p2;
+      state.vira = vira;
+      state.discardPile = [state.deck.pop()];
+      state.selectedCardId = null;
+
+      const nextVal = state.vira.val === 13 ? 1 : state.vira.val + 1;
+      state.jokerDef = { suit: state.vira.suit, val: nextVal };
+
+      sortPlayerHand('SUIT', false);
+      state.turn = 'PLAYER';
+      state.phase = 'DRAW';
+
+      el.modalRound.classList.add('hidden');
+      el.modalRound.classList.remove('flex');
+      renderAll();
+    }
+
+    // --- MODO MULTIPLAYER ONLINE (FIRESTORE) ---
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    function getRoomDocRef(code) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'cacheta_rooms', code);
+    }
+
+    function destroyPeerSession() {
+      try {
+        if (peerConn) { peerConn.close(); peerConn = null; }
+        if (peerInstance) { peerInstance.destroy(); peerInstance = null; }
+      } catch (e) {}
+      latestRoomSnapshot = null;
+    }
+
+    function applyOnlineRoomData(data) {
+      if (!data) return;
+      latestRoomSnapshot = data;
+
+      // Se o convidado acabou de entrar na sala do anfitrião, fecha o lobby automaticamente
+      if (data.status === 'PLAYING' && !el.modalLobby.classList.contains('hidden')) {
+        el.modalLobby.classList.add('hidden');
+        el.btnCloseLobby.classList.remove('hidden');
+        showToast('Segundo jogador conectado! Boa partida!');
+      }
+
+      if (data.status === 'WAITING') return;
+
+      const isHost = state.onlineRole === 'HOST';
+      const prevTurn = state.turn;
+
+      state.roundNumber = data.roundNumber || 1;
+      state.targetPoints = data.targetPoints || 10;
+      state.playerScore = isHost ? (data.hostScore ?? 0) : (data.guestScore ?? 0);
+      state.opponentScore = isHost ? (data.guestScore ?? 0) : (data.hostScore ?? 0);
+      state.deck = JSON.parse(data.deck || '[]');
+      state.discardPile = JSON.parse(data.discardPile || '[]');
+      state.vira = JSON.parse(data.vira || 'null');
+      state.jokerDef = JSON.parse(data.jokerDef || 'null');
+      state.matchOver = !!data.matchOver;
+
+      // Preserva a ordem personalizada das cartas que o jogador organizou na própria mão
+      const serverMyHand = JSON.parse((isHost ? data.hostHand : data.guestHand) || '[]');
+      const serverOppHand = JSON.parse((isHost ? data.guestHand : data.hostHand) || '[]');
+
+      const existingMap = new Map(state.playerHand.map((c, idx) => [c.id, idx]));
+      serverMyHand.sort((a, b) => {
+        const idxA = existingMap.has(a.id) ? existingMap.get(a.id) : 999;
+        const idxB = existingMap.has(b.id) ? existingMap.get(b.id) : 999;
+        return idxA - idxB;
+      });
+
+      state.playerHand = serverMyHand;
+      state.opponentHand = serverOppHand;
+
+      if (data.status === 'ROUND_OVER') {
+        state.turn = 'ROUND_OVER';
+        state.phase = 'DRAW';
+        if (state.lastShownRoundModal !== state.roundNumber) {
+          state.lastShownRoundModal = state.roundNumber;
+          const iWon = data.roundWinnerRole === state.onlineRole;
+          const melds = JSON.parse(data.roundMelds || '[]');
+          const ptsAwarded = data.roundPointsAwarded || 1;
+          presentRoundResultModal(iWon ? 'PLAYER' : 'OPPONENT', melds, ptsAwarded);
+        }
+      } else {
+        el.modalRound.classList.add('hidden');
+        el.modalRound.classList.remove('flex');
+        state.turn = (data.turnRole === state.onlineRole) ? 'PLAYER' : 'OPPONENT';
+        state.phase = data.phase;
+
+        if (prevTurn !== 'PLAYER' && state.turn === 'PLAYER') {
+          sfx.cardFlip();
+        }
+      }
+
+      renderAll();
+    }
+
+    async function handleCreateOnlineRoom() {
+      el.lobbyErrorMsg.classList.add('hidden');
+      if (onlineDriver === 'NONE') {
+        const ok = await initOnlineBackend();
+        if (!ok) {
+          el.lobbyErrorMsg.textContent = 'Verifique sua conexão com a internet e tente novamente.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+          return;
+        }
+      }
+
+      const code = generateRoomCode();
+      const targetPts = Number(el.selectTargetPoints.value) || 10;
+      const { deck, p1, p2, vira } = buildUniqueDeal();
+      const nextVal = vira.val === 13 ? 1 : vira.val + 1;
+      const jokerDef = { suit: vira.suit, val: nextVal };
+      const discardPile = [deck.pop()];
+
+      const initialRoomData = {
+        status: 'WAITING', // 'WAITING' | 'PLAYING' | 'ROUND_OVER'
+        roundNumber: 1,
+        targetPoints: targetPts,
+        hostId: currentUser ? currentUser.uid : 'HOST',
+        guestId: null,
+        hostScore: 0,
+        guestScore: 0,
+        deck: JSON.stringify(deck),
+        discardPile: JSON.stringify(discardPile),
+        hostHand: JSON.stringify(p1),
+        guestHand: JSON.stringify(p2),
+        vira: JSON.stringify(vira),
+        jokerDef: JSON.stringify(jokerDef),
+        turnRole: 'HOST',   // 'HOST' | 'GUEST'
+        phase: 'DRAW',      // 'DRAW' | 'DISCARD'
+        roundWinnerRole: null,
+        roundPointsAwarded: 1,
+        roundMelds: '[]',
+        matchOver: false,
+        updatedAt: Date.now()
+      };
+
+      // Modo Firestore (Preview)
+      if (onlineDriver === 'FIREBASE' && db && currentUser) {
+        try {
+          await setDoc(getRoomDocRef(code), initialRoomData);
+          state.mode = 'ONLINE';
+          state.onlineRole = 'HOST';
+          state.roomCode = code;
+          state.targetPoints = targetPts;
+          state.lastShownRoundModal = 0;
+
+          el.displayRoomCode.textContent = code;
+          el.createdRoomBox.classList.remove('hidden');
+          el.waitingGuestMsg.textContent = 'Aguardando o segundo jogador entrar...';
+
+          subscribeToOnlineRoom(code);
+        } catch (err) {
+          console.error(err);
+          el.lobbyErrorMsg.textContent = 'Erro ao criar sala. Tente novamente.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+        }
+        return;
+      }
+
+      // Modo PeerJS P2P (GitHub Pages / Hospedagem Externa)
+      destroyPeerSession();
+      el.btnCreateRoom.disabled = true;
+      el.btnCreateRoom.textContent = 'Criando sala...';
+
+      try {
+        const peerId = `cacheta-sala-${code}`;
+        peerInstance = new window.Peer(peerId);
+
+        peerInstance.on('open', () => {
+          el.btnCreateRoom.disabled = false;
+          el.btnCreateRoom.textContent = 'Criar Sala Online';
+
+          state.mode = 'ONLINE';
+          state.onlineRole = 'HOST';
+          state.roomCode = code;
+          state.targetPoints = targetPts;
+          state.lastShownRoundModal = 0;
+          latestRoomSnapshot = initialRoomData;
+
+          el.displayRoomCode.textContent = code;
+          el.createdRoomBox.classList.remove('hidden');
+          el.waitingGuestMsg.textContent = 'Aguardando o segundo jogador entrar...';
+        });
+
+        peerInstance.on('connection', (conn) => {
+          peerConn = conn;
+          conn.on('open', () => {
+            latestRoomSnapshot = {
+              ...latestRoomSnapshot,
+              guestId: 'GUEST',
+              status: 'PLAYING',
+              updatedAt: Date.now()
+            };
+            conn.send({ type: 'SYNC_STATE', data: latestRoomSnapshot });
+            applyOnlineRoomData(latestRoomSnapshot);
+          });
+
+          conn.on('data', (msg) => {
+            if (msg && msg.type === 'SYNC_STATE' && msg.data) {
+              applyOnlineRoomData(msg.data);
+            }
+          });
+
+          conn.on('close', () => {
+            showToast('O outro jogador desconectou da sala.');
+          });
+        });
+
+        peerInstance.on('error', (err) => {
+          console.error('Erro PeerJS:', err);
+          el.btnCreateRoom.disabled = false;
+          el.btnCreateRoom.textContent = 'Criar Sala Online';
+          el.lobbyErrorMsg.textContent = 'Erro ao conectar à rede online. Tente novamente.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+        });
+      } catch (err) {
+        el.btnCreateRoom.disabled = false;
+        el.btnCreateRoom.textContent = 'Criar Sala Online';
+        el.lobbyErrorMsg.textContent = 'Não foi possível iniciar a sala online.';
+        el.lobbyErrorMsg.classList.remove('hidden');
+      }
+    }
+
+    async function handleJoinOnlineRoom() {
+      el.lobbyErrorMsg.classList.add('hidden');
+      const code = el.inputRoomCode.value.trim().toUpperCase();
+      if (code.length < 4) {
+        el.lobbyErrorMsg.textContent = 'Digite o código de 4 caracteres da sala.';
+        el.lobbyErrorMsg.classList.remove('hidden');
+        return;
+      }
+
+      if (onlineDriver === 'NONE') {
+        const ok = await initOnlineBackend();
+        if (!ok) {
+          el.lobbyErrorMsg.textContent = 'Verifique sua conexão com a internet e tente novamente.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+          return;
+        }
+      }
+
+      // Modo Firestore (Preview)
+      if (onlineDriver === 'FIREBASE' && db && currentUser) {
+        try {
+          const roomRef = getRoomDocRef(code);
+          const snap = await getDoc(roomRef);
+          if (!snap.exists()) {
+            el.lobbyErrorMsg.textContent = 'Sala não encontrada. Verifique o código.';
+            el.lobbyErrorMsg.classList.remove('hidden');
+            return;
+          }
+
+          const data = snap.data();
+          if (data.guestId && data.guestId !== currentUser.uid && data.hostId !== currentUser.uid) {
+            el.lobbyErrorMsg.textContent = 'Esta sala já está cheia (2 jogadores).';
+            el.lobbyErrorMsg.classList.remove('hidden');
+            return;
+          }
+
+          const role = data.hostId === currentUser.uid ? 'HOST' : 'GUEST';
+          if (role === 'GUEST' && data.status === 'WAITING') {
+            await updateDoc(roomRef, {
+              guestId: currentUser.uid,
+              status: 'PLAYING',
+              updatedAt: Date.now()
+            });
+          }
+
+          state.mode = 'ONLINE';
+          state.onlineRole = role;
+          state.roomCode = code;
+          state.lastShownRoundModal = 0;
+
+          el.modalLobby.classList.add('hidden');
+          el.btnCloseLobby.classList.remove('hidden');
+          subscribeToOnlineRoom(code);
+        } catch (err) {
+          console.error(err);
+          el.lobbyErrorMsg.textContent = 'Erro ao entrar na sala.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+        }
+        return;
+      }
+
+      // Modo PeerJS P2P (GitHub Pages / Hospedagem Externa)
+      destroyPeerSession();
+      el.btnJoinRoom.disabled = true;
+      el.btnJoinRoom.textContent = '...';
+
+      try {
+        peerInstance = new window.Peer();
+        peerInstance.on('open', () => {
+          const hostPeerId = `cacheta-sala-${code}`;
+          const conn = peerInstance.connect(hostPeerId, { reliable: true });
+          peerConn = conn;
+
+          const timeoutTimer = setTimeout(() => {
+            if (!conn.open) {
+              el.btnJoinRoom.disabled = false;
+              el.btnJoinRoom.textContent = 'Entrar';
+              el.lobbyErrorMsg.textContent = 'Sala não encontrada ou expirada. Confira o código.';
+              el.lobbyErrorMsg.classList.remove('hidden');
+            }
+          }, 8000);
+
+          conn.on('open', () => {
+            clearTimeout(timeoutTimer);
+            el.btnJoinRoom.disabled = false;
+            el.btnJoinRoom.textContent = 'Entrar';
+
+            state.mode = 'ONLINE';
+            state.onlineRole = 'GUEST';
+            state.roomCode = code;
+            state.lastShownRoundModal = 0;
+
+            el.modalLobby.classList.add('hidden');
+            el.btnCloseLobby.classList.remove('hidden');
+          });
+
+          conn.on('data', (msg) => {
+            if (msg && msg.type === 'SYNC_STATE' && msg.data) {
+              applyOnlineRoomData(msg.data);
+            }
+          });
+
+          conn.on('close', () => {
+            showToast('Conexão com o criador da sala encerrada.');
+          });
+        });
+
+        peerInstance.on('error', () => {
+          el.btnJoinRoom.disabled = false;
+          el.btnJoinRoom.textContent = 'Entrar';
+          el.lobbyErrorMsg.textContent = 'Sala não encontrada. Verifique o código digitado.';
+          el.lobbyErrorMsg.classList.remove('hidden');
+        });
+      } catch (err) {
+        el.btnJoinRoom.disabled = false;
+        el.btnJoinRoom.textContent = 'Entrar';
+        el.lobbyErrorMsg.textContent = 'Erro ao conectar na sala.';
+        el.lobbyErrorMsg.classList.remove('hidden');
+      }
+    }
+
+    function subscribeToOnlineRoom(code) {
+      if (state.roomUnsub) state.roomUnsub();
+      const roomRef = getRoomDocRef(code);
+
+      state.roomUnsub = onSnapshot(roomRef, (snap) => {
+        if (!snap.exists()) return;
+        applyOnlineRoomData(snap.data());
+      }, (error) => {
+        console.error("Erro na sincronização online:", error);
+      });
+    }
+
+    async function pushOnlineState(updates) {
+      if (state.mode !== 'ONLINE' || !state.roomCode) return;
+      const isHost = state.onlineRole === 'HOST';
+      const payload = {
+        ...updates,
+        updatedAt: Date.now()
+      };
+      if (updates.myHand !== undefined) {
+        payload[isHost ? 'hostHand' : 'guestHand'] = JSON.stringify(updates.myHand);
+        delete payload.myHand;
+      }
+      if (updates.deck !== undefined) payload.deck = JSON.stringify(updates.deck);
+      if (updates.discardPile !== undefined) payload.discardPile = JSON.stringify(updates.discardPile);
+
+      if (onlineDriver === 'FIREBASE' && db) {
+        try {
+          await updateDoc(getRoomDocRef(state.roomCode), payload);
+        } catch (e) {
+          console.error("Falha ao sincronizar jogada:", e);
+        }
+      } else if (onlineDriver === 'PEERJS' && latestRoomSnapshot) {
+        const merged = { ...latestRoomSnapshot, ...payload };
+        applyOnlineRoomData(merged);
+        if (peerConn && peerConn.open) {
+          peerConn.send({ type: 'SYNC_STATE', data: merged });
+        }
+      }
+    }
+
+    async function startNextOnlineRound() {
+      if (state.mode !== 'ONLINE' || !state.roomCode) return;
+      const { deck, p1, p2, vira } = buildUniqueDeal();
+      const nextVal = vira.val === 13 ? 1 : vira.val + 1;
+      const jokerDef = { suit: vira.suit, val: nextVal };
+      const discardPile = [deck.pop()];
+
+      const nextRoundNum = state.matchOver ? 1 : state.roundNumber + 1;
+      const nextTurnRole = nextRoundNum % 2 === 1 ? 'HOST' : 'GUEST';
+
+      const payload = {
+        status: 'PLAYING',
+        roundNumber: nextRoundNum,
+        deck: JSON.stringify(deck),
+        discardPile: JSON.stringify(discardPile),
+        hostHand: JSON.stringify(p1),
+        guestHand: JSON.stringify(p2),
+        vira: JSON.stringify(vira),
+        jokerDef: JSON.stringify(jokerDef),
+        turnRole: nextTurnRole,
+        phase: 'DRAW',
+        roundWinnerRole: null,
+        roundPointsAwarded: 1,
+        roundMelds: '[]',
+        matchOver: false,
+        updatedAt: Date.now()
+      };
+
+      if (state.matchOver) {
+        payload.hostScore = 0;
+        payload.guestScore = 0;
+      }
+
+      if (onlineDriver === 'FIREBASE' && db) {
+        await updateDoc(getRoomDocRef(state.roomCode), payload);
+      } else if (onlineDriver === 'PEERJS' && latestRoomSnapshot) {
+        const merged = { ...latestRoomSnapshot, ...payload };
+        applyOnlineRoomData(merged);
+        if (peerConn && peerConn.open) {
+          peerConn.send({ type: 'SYNC_STATE', data: merged });
+        }
+      }
+    }
+
+    // --- LÓGICA DE VALIDAÇÃO DE JOGOS (CACHETA) ---
+    function isValidSet(cards) {
+      if (cards.length < 3 || cards.length > 4) return false;
+      const naturals = cards.filter(c => !isJoker(c));
+      if (naturals.length === 0) return true;
+
+      const targetVal = naturals[0].val;
+      const seenSuits = new Set();
+
+      for (const c of naturals) {
+        if (c.val !== targetVal) return false;
+        if (seenSuits.has(c.suit)) return false;
+        seenSuits.add(c.suit);
+      }
+      return true;
+    }
+
+    function isValidRun(cards) {
+      if (cards.length < 3) return false;
+      const naturals = cards.filter(c => !isJoker(c));
+      const jokerCount = cards.length - naturals.length;
+
+      if (naturals.length === 0) return true;
+
+      const suit = naturals[0].suit;
+      if (naturals.some(c => c.suit !== suit)) return false;
+
+      return canFormConsecutive(naturals.map(c => c.val), jokerCount) ||
+             canFormConsecutive(naturals.map(c => (c.val === 1 ? 14 : c.val)), jokerCount);
+    }
+
+    function canFormConsecutive(values, jokers) {
+      const sorted = [...values].sort((a, b) => a - b);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] === sorted[i - 1]) return false;
+      }
+
+      let gapsNeeded = 0;
+      for (let i = 1; i < sorted.length; i++) {
+        gapsNeeded += (sorted[i] - sorted[i - 1] - 1);
+      }
+
+      if (gapsNeeded > jokers) return false;
+      return (sorted.length + jokers) <= 13;
+    }
+
+    function isValidMeld(cards) {
+      return isValidSet(cards) || isValidRun(cards);
+    }
+
+    function findPartitionOf9(cards9) {
+      if (cards9.length !== 9) return null;
+
+      function getCombos(arr, k) {
+        const res = [];
+        function backtrack(start, current) {
+          if (current.length === k) {
+            res.push([...current]);
+            return;
+          }
+          for (let i = start; i < arr.length; i++) {
+            current.push(arr[i]);
+            backtrack(i + 1, current);
+            current.pop();
+          }
+        }
+        backtrack(0, []);
+        return res;
+      }
+
+      const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+
+      // 3 jogos de 3 cartas
+      const combos3 = getCombos(indices, 3);
+      for (let i = 0; i < combos3.length; i++) {
+        const g1Idx = combos3[i];
+        const g1 = g1Idx.map(idx => cards9[idx]);
+        if (!isValidMeld(g1)) continue;
+
+        const rem6 = indices.filter(idx => !g1Idx.includes(idx));
+        const subCombos3 = getCombos(rem6, 3);
+
+        for (let j = 0; j < subCombos3.length; j++) {
+          const g2Idx = subCombos3[j];
+          const g2 = g2Idx.map(idx => cards9[idx]);
+          if (!isValidMeld(g2)) continue;
+
+          const g3Idx = rem6.filter(idx => !g2Idx.includes(idx));
+          const g3 = g3Idx.map(idx => cards9[idx]);
+          if (isValidMeld(g3)) {
+            return [g1, g2, g3];
+          }
+        }
+      }
+
+      // 1 jogo de 4 + 1 jogo de 5
+      const combos4 = getCombos(indices, 4);
+      for (const g1Idx of combos4) {
+        const g1 = g1Idx.map(idx => cards9[idx]);
+        if (!isValidMeld(g1)) continue;
+        const g2Idx = indices.filter(idx => !g1Idx.includes(idx));
+        const g2 = g2Idx.map(idx => cards9[idx]);
+        if (isValidMeld(g2)) {
+          return [g1, g2];
+        }
+      }
+
+      // 1 jogo de 3 + 1 jogo de 6
+      for (const g1Idx of combos3) {
+        const g1 = g1Idx.map(idx => cards9[idx]);
+        if (!isValidMeld(g1)) continue;
+        const g2Idx = indices.filter(idx => !g1Idx.includes(idx));
+        const g2 = g2Idx.map(idx => cards9[idx]);
+        if (isValidMeld(g2)) {
+          return [g1, g2];
+        }
+      }
+
+      return null;
+    }
+
+    // Partição de 10 cartas completas (sem descarte = 3 pontos)
+    function findPartitionOf10(cards10) {
+      if (cards10.length !== 10) return null;
+
+      function getCombos(arr, k) {
+        const res = [];
+        function backtrack(start, current) {
+          if (current.length === k) {
+            res.push([...current]);
+            return;
+          }
+          for (let i = start; i < arr.length; i++) {
+            current.push(arr[i]);
+            backtrack(i + 1, current);
+            current.pop();
+          }
+        }
+        backtrack(0, []);
+        return res;
+      }
+
+      const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+      // 1) 1 jogo de 4 + 2 jogos de 3 (4 + 3 + 3 = 10)
+      const combos4 = getCombos(indices, 4);
+      for (const g1Idx of combos4) {
+        const g1 = g1Idx.map(idx => cards10[idx]);
+        if (!isValidMeld(g1)) continue;
+
+        const rem6 = indices.filter(idx => !g1Idx.includes(idx));
+        const subCombos3 = getCombos(rem6, 3);
+        for (const g2Idx of subCombos3) {
+          const g2 = g2Idx.map(idx => cards10[idx]);
+          if (!isValidMeld(g2)) continue;
+
+          const g3Idx = rem6.filter(idx => !g2Idx.includes(idx));
+          const g3 = g3Idx.map(idx => cards10[idx]);
+          if (isValidMeld(g3)) {
+            return [g1, g2, g3];
+          }
+        }
+      }
+
+      // 2) 2 jogos de 5 (5 + 5 = 10)
+      const combos5 = getCombos(indices, 5);
+      for (const g1Idx of combos5) {
+        const g1 = g1Idx.map(idx => cards10[idx]);
+        if (!isValidMeld(g1)) continue;
+
+        const g2Idx = indices.filter(idx => !g1Idx.includes(idx));
+        const g2 = g2Idx.map(idx => cards10[idx]);
+        if (isValidMeld(g2)) {
+          return [g1, g2];
+        }
+      }
+
+      // 3) 1 jogo de 4 + 1 jogo de 6 (4 + 6 = 10)
+      for (const g1Idx of combos4) {
+        const g1 = g1Idx.map(idx => cards10[idx]);
+        if (!isValidMeld(g1)) continue;
+
+        const g2Idx = indices.filter(idx => !g1Idx.includes(idx));
+        const g2 = g2Idx.map(idx => cards10[idx]);
+        if (isValidMeld(g2)) {
+          return [g1, g2];
+        }
+      }
+
+      // 4) 1 jogo de 3 + 1 jogo de 7 (3 + 7 = 10)
+      const combos3 = getCombos(indices, 3);
+      for (const g1Idx of combos3) {
+        const g1 = g1Idx.map(idx => cards10[idx]);
+        if (!isValidMeld(g1)) continue;
+
+        const g2Idx = indices.filter(idx => !g1Idx.includes(idx));
+        const g2 = g2Idx.map(idx => cards10[idx]);
+        if (isValidMeld(g2)) {
+          return [g1, g2];
+        }
+      }
+
+      return null;
+    }
+
+    function checkCanWinWith10(hand10, preferredDiscardId = null) {
+      if (hand10.length !== 10) return null;
+
+      // Prioridade 1: Bater com todas as 10 cartas combinadas (3 pontos, sem descarte)
+      const melds10 = findPartitionOf10(hand10);
+      if (melds10) {
+        return {
+          type: '10_CARDS',
+          points: 3,
+          discardCard: null,
+          melds: melds10
+        };
+      }
+
+      // Prioridade 2: Bater com 9 cartas + 1 descarte (1 ponto)
+      const orderedIndices = hand10.map((_, idx) => idx);
+      if (preferredDiscardId) {
+        const prefIdx = hand10.findIndex(c => c.id === preferredDiscardId);
+        if (prefIdx !== -1) {
+          orderedIndices.splice(orderedIndices.indexOf(prefIdx), 1);
+          orderedIndices.unshift(prefIdx);
+        }
+      }
+
+      for (const discardIdx of orderedIndices) {
+        const remaining9 = hand10.filter((_, idx) => idx !== discardIdx);
+        const melds = findPartitionOf9(remaining9);
+        if (melds) {
+          return {
+            type: '9_CARDS',
+            points: 1,
+            discardCard: hand10[discardIdx],
+            melds
+          };
+        }
+      }
+      return null;
+    }
+
+    // --- AÇÕES DO JOGADOR ---
+    async function handleDrawFromDeck() {
+      if (state.turn !== 'PLAYER' || state.phase !== 'DRAW') return;
+      if (state.deck.length === 0) recycleDiscardIntoDeck();
+
+      const card = state.deck.pop();
+      state.playerHand.push(card);
+      state.selectedCardId = card.id;
+      state.phase = 'DISCARD';
+      sfx.cardFlip();
+      renderAll();
+
+      if (state.mode === 'ONLINE') {
+        await pushOnlineState({
+          deck: state.deck,
+          discardPile: state.discardPile,
+          myHand: state.playerHand,
+          phase: 'DISCARD'
+        });
+      }
+    }
+
+    async function handleDrawFromDiscard() {
+      if (state.turn !== 'PLAYER' || state.phase !== 'DRAW') return;
+      if (state.discardPile.length === 0) return;
+
+      const card = state.discardPile.pop();
+      state.playerHand.push(card);
+      state.selectedCardId = card.id;
+      state.phase = 'DISCARD';
+      sfx.cardFlip();
+      renderAll();
+
+      if (state.mode === 'ONLINE') {
+        await pushOnlineState({
+          discardPile: state.discardPile,
+          myHand: state.playerHand,
+          phase: 'DISCARD'
+        });
+      }
+    }
+
+    function recycleDiscardIntoDeck() {
+      if (state.discardPile.length <= 1) return;
+      const topCard = state.discardPile.pop();
+      state.deck = shuffle(state.discardPile);
+      state.discardPile = [topCard];
+    }
+
+    function handleSelectCard(cardId) {
+      if (state.turn === 'ROUND_OVER') return;
+      sfx.cardSelect();
+      state.selectedCardId = state.selectedCardId === cardId ? null : cardId;
+      renderAll();
+    }
+
+    async function handleDiscardSelected() {
+      if (state.turn !== 'PLAYER' || state.phase !== 'DISCARD') return;
+      if (!state.selectedCardId) return;
+
+      const idx = state.playerHand.findIndex(c => c.id === state.selectedCardId);
+      if (idx === -1) return;
+
+      const [discarded] = state.playerHand.splice(idx, 1);
+      state.discardPile.push(discarded);
+      state.selectedCardId = null;
+      state.phase = 'DRAW';
+      state.turn = 'OPPONENT';
+      sfx.cardDiscard();
+      renderAll();
+
+      if (state.mode === 'CPU') {
+        setTimeout(runCpuTurn, 850);
+      } else {
+        const oppRole = state.onlineRole === 'HOST' ? 'GUEST' : 'HOST';
+        await pushOnlineState({
+          discardPile: state.discardPile,
+          myHand: state.playerHand,
+          turnRole: oppRole,
+          phase: 'DRAW'
+        });
+      }
+    }
+
+    async function handlePlayerBater() {
+      if (state.turn !== 'PLAYER' || state.phase !== 'DISCARD') return;
+      const winCheck = checkCanWinWith10(state.playerHand, state.selectedCardId);
+      if (!winCheck) return;
+
+      if (winCheck.discardCard) {
+        const idx = state.playerHand.findIndex(c => c.id === winCheck.discardCard.id);
+        if (idx !== -1) {
+          const [finalDiscard] = state.playerHand.splice(idx, 1);
+          state.discardPile.push(finalDiscard);
+        }
+      }
+
+      if (state.mode === 'CPU') {
+        finishCpuRound('PLAYER', winCheck.melds, winCheck.points);
+      } else {
+        const isHost = state.onlineRole === 'HOST';
+        const newMyScore = Math.min(state.targetPoints, state.playerScore + winCheck.points);
+        const isMatchEnd = newMyScore >= state.targetPoints;
+
+        await pushOnlineState({
+          status: 'ROUND_OVER',
+          discardPile: state.discardPile,
+          myHand: state.playerHand,
+          [isHost ? 'hostScore' : 'guestScore']: newMyScore,
+          roundWinnerRole: state.onlineRole,
+          roundPointsAwarded: winCheck.points,
+          roundMelds: JSON.stringify(winCheck.melds),
+          matchOver: isMatchEnd
+        });
+      }
+    }
+
+    function sortPlayerHand(mode = null, playSound = true) {
+      if (mode) {
+        state.sortMode = mode;
+      } else {
+        state.sortMode = state.sortMode === 'SUIT' ? 'RANK' : 'SUIT';
+      }
+
+      const suitOrder = { S: 1, H: 2, C: 3, D: 4 };
+
+      state.playerHand.sort((a, b) => {
+        if (state.sortMode === 'SUIT') {
+          if (suitOrder[a.suit] !== suitOrder[b.suit]) {
+            return suitOrder[a.suit] - suitOrder[b.suit];
+          }
+          return a.val - b.val;
+        } else {
+          if (a.val !== b.val) return a.val - b.val;
+          return suitOrder[a.suit] - suitOrder[b.suit];
+        }
+      });
+
+      if (playSound) sfx.cardFlip();
+      renderAll();
+    }
+
+    function moveSelectedCard(direction) {
+      if (!state.selectedCardId) return;
+      const idx = state.playerHand.findIndex(c => c.id === state.selectedCardId);
+      if (idx === -1) return;
+
+      const newIdx = idx + direction;
+      if (newIdx < 0 || newIdx >= state.playerHand.length) return;
+
+      const temp = state.playerHand[idx];
+      state.playerHand[idx] = state.playerHand[newIdx];
+      state.playerHand[newIdx] = temp;
+      sfx.cardSelect();
+      renderAll();
+    }
+
+    // --- INTELIGÊNCIA ARTIFICIAL DA CPU ---
+    function evaluateHandScore(hand) {
+      let score = 0;
+      const jokers = hand.filter(c => isJoker(c));
+      const naturals = hand.filter(c => !isJoker(c));
+
+      score += jokers.length * 45;
+
+      const byVal = {};
+      for (const c of naturals) {
+        byVal[c.val] = byVal[c.val] || [];
+        byVal[c.val].push(c);
+      }
+      for (const val in byVal) {
+        const uniqueSuits = new Set(byVal[val].map(c => c.suit)).size;
+        if (uniqueSuits >= 3) score += 40;
+        else if (uniqueSuits === 2) score += 14;
+      }
+
+      const bySuit = {};
+      for (const c of naturals) {
+        bySuit[c.suit] = bySuit[c.suit] || [];
+        bySuit[c.suit].push(c.val);
+      }
+      for (const suit in bySuit) {
+        const vals = [...new Set(bySuit[suit])].sort((a, b) => a - b);
+        for (let i = 0; i < vals.length - 1; i++) {
+          const diff = vals[i + 1] - vals[i];
+          if (diff === 1) score += 16;
+          else if (diff === 2) score += 7;
+        }
+        if (vals.includes(1) && vals.includes(13)) score += 16;
+        if (vals.includes(1) && vals.includes(12)) score += 7;
+      }
+
+      return score;
+    }
+
+    function runCpuTurn() {
+      if (state.mode !== 'CPU' || state.turn !== 'OPPONENT') return;
+
+      let tookFromDiscard = false;
+      const topDiscard = state.discardPile[state.discardPile.length - 1];
+
+      if (topDiscard) {
+        const testHand10 = [...state.opponentHand, topDiscard];
+        if (checkCanWinWith10(testHand10)) {
+          tookFromDiscard = true;
+        } else {
+          const currentScore = evaluateHandScore(state.opponentHand);
+          let bestWithDiscard = -Infinity;
+          for (let i = 0; i < testHand10.length; i++) {
+            const sub9 = testHand10.filter((_, idx) => idx !== i);
+            const sc = evaluateHandScore(sub9);
+            if (sc > bestWithDiscard) bestWithDiscard = sc;
+          }
+          if (isJoker(topDiscard) || bestWithDiscard >= currentScore + 12) {
+            tookFromDiscard = true;
+          }
+        }
+      }
+
+      if (tookFromDiscard) {
+        state.opponentHand.push(state.discardPile.pop());
+      } else {
+        if (state.deck.length === 0) recycleDiscardIntoDeck();
+        state.opponentHand.push(state.deck.pop());
+      }
+
+      sfx.cardFlip();
+      renderAll();
+
+      setTimeout(() => {
+        if (state.mode !== 'CPU' || state.turn !== 'OPPONENT') return;
+
+        const cpuWin = checkCanWinWith10(state.opponentHand);
+        if (cpuWin) {
+          if (cpuWin.discardCard) {
+            const idx = state.opponentHand.findIndex(c => c.id === cpuWin.discardCard.id);
+            if (idx !== -1) {
+              const [finalDiscard] = state.opponentHand.splice(idx, 1);
+              state.discardPile.push(finalDiscard);
+            }
+          }
+          finishCpuRound('OPPONENT', cpuWin.melds, cpuWin.points);
+          return;
+        }
+
+        let bestDiscardIdx = 0;
+        let highestRemainingScore = -Infinity;
+
+        for (let i = 0; i < state.opponentHand.length; i++) {
+          if (isJoker(state.opponentHand[i])) continue;
+          const remaining9 = state.opponentHand.filter((_, idx) => idx !== i);
+          const sc = evaluateHandScore(remaining9);
+          if (sc > highestRemainingScore) {
+            highestRemainingScore = sc;
+            bestDiscardIdx = i;
+          }
+        }
+
+        const [discarded] = state.opponentHand.splice(bestDiscardIdx, 1);
+        state.discardPile.push(discarded);
+        sfx.cardDiscard();
+
+        state.turn = 'PLAYER';
+        state.phase = 'DRAW';
+        renderAll();
+      }, 850);
+    }
+
+    // --- ENCERRAMENTO DE RODADA E PLACAR ---
+    function finishCpuRound(winner, melds, pointsAwarded = 1) {
+      state.turn = 'ROUND_OVER';
+      state.selectedCardId = null;
+
+      if (winner === 'PLAYER') {
+        state.playerScore = Math.min(state.targetPoints, state.playerScore + pointsAwarded);
+      } else {
+        state.opponentScore = Math.min(state.targetPoints, state.opponentScore + pointsAwarded);
+      }
+
+      state.matchOver = state.playerScore >= state.targetPoints || state.opponentScore >= state.targetPoints;
+      renderAll();
+      presentRoundResultModal(winner, melds, pointsAwarded);
+    }
+
+    function presentRoundResultModal(winner, melds, pointsAwarded = 1) {
+      const oppName = state.mode === 'CPU' ? 'CPU' : 'Oponente';
+      const isMatchEnd = state.matchOver;
+      const winModeLabel = pointsAwarded === 3
+        ? 'com as 10 cartas (+3 pontos!)'
+        : 'com 9 cartas (+1 ponto)';
+
+      if (winner === 'PLAYER') {
+        sfx.winRound();
+        el.modalIcon.textContent = pointsAwarded === 3 ? '🔥' : '★';
+        el.modalIcon.className = 'w-12 h-12 mx-auto mb-3 rounded-full bg-amber-400/20 text-amber-300 flex items-center justify-center text-2xl font-bold';
+        el.modalTitle.textContent = isMatchEnd ? 'Vitória na Partida!' : `Você Bateu ${winModeLabel}`;
+        el.modalSubtitle.textContent = isMatchEnd
+          ? `Você atingiu ${state.playerScore}/${state.targetPoints} pontos e venceu a partida!`
+          : `Placar: Você ${state.playerScore} x ${state.opponentScore} ${oppName} (Meta: ${state.targetPoints} pts)`;
+      } else {
+        sfx.loseRound();
+        el.modalIcon.textContent = '!';
+        el.modalIcon.className = 'w-12 h-12 mx-auto mb-3 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center text-2xl font-bold';
+        el.modalTitle.textContent = isMatchEnd ? 'Fim de Partida' : `${oppName} Bateu ${winModeLabel}`;
+        el.modalSubtitle.textContent = isMatchEnd
+          ? `${oppName} atingiu ${state.opponentScore}/${state.targetPoints} pontos e venceu!`
+          : `Placar: Você ${state.playerScore} x ${state.opponentScore} ${oppName} (Meta: ${state.targetPoints} pts)`;
+      }
+
+      el.modalMelds.innerHTML = melds.map((group, idx) => {
+        const cardsHtml = group.map(c => {
+          const jokerMark = isJoker(c) ? ' ring-1 ring-amber-400 bg-amber-50' : ' bg-white';
+          return `<span class="inline-flex items-center justify-center px-2 py-1 rounded font-bold text-xs sm:text-sm shadow-sm${jokerMark}">${formatCardShort(c)}</span>`;
+        }).join(' ');
+        return `
+          <div class="flex items-center justify-between bg-white/5 px-3 py-1.5 rounded-lg">
+            <span class="text-xs text-emerald-200/70 font-medium">Jogo ${idx + 1}</span>
+            <div class="flex items-center gap-1.5">${cardsHtml}</div>
+          </div>
+        `;
+      }).join('');
+
+      el.btnNextRound.textContent = isMatchEnd ? 'Jogar Novamente' : 'Próxima Rodada';
+
+      setTimeout(() => {
+        el.modalRound.classList.remove('hidden');
+        el.modalRound.classList.add('flex');
+      }, 250);
+    }
+
+    // --- RENDERIZAÇÃO DA INTERFACE ---
+    function renderAll() {
+      const oppName = state.mode === 'CPU' ? 'CPU' : 'Amigo';
+
+      // Indicador de Modo no Cabeçalho
+      if (state.mode === 'CPU') {
+        el.modeIndicatorDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        el.modeIndicatorText.textContent = 'CPU';
+        el.btnRoomPill.classList.add('hidden');
+      } else {
+        el.modeIndicatorDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        el.modeIndicatorText.textContent = 'Online';
+        el.btnRoomPill.classList.remove('hidden');
+        el.activeRoomCode.textContent = state.roomCode || '----';
+      }
+
+      // Placar
+      el.playerScore.textContent = state.playerScore;
+      el.cpuScore.textContent = state.opponentScore;
+      el.opponentLabel.textContent = oppName;
+      el.targetScorePill.textContent = `Meta: ${state.targetPoints}`;
+
+      // Vira e Coringa
+      if (state.vira && state.jokerDef) {
+        const viraSuit = getSuitObj(state.vira.suit);
+        el.viraBadge.innerHTML = `<span class="${viraSuit.color}">${state.vira.label}${viraSuit.symbol}</span>`;
+
+        const jokerSuit = getSuitObj(state.jokerDef.suit);
+        const jokerLabel = getRankLabel(state.jokerDef.val);
+        el.jokerBadge.innerHTML = `<span class="${jokerSuit.color}">${jokerLabel}${jokerSuit.symbol}</span>`;
+
+        if (el.viraTableCard) {
+          el.viraTableCard.innerHTML = `
+            <div class="flex flex-col items-start leading-none ${viraSuit.color}">
+              <span class="text-xs sm:text-sm font-extrabold">${state.vira.label}</span>
+              <span class="text-xs sm:text-sm">${viraSuit.symbol}</span>
+            </div>
+            <div class="self-center text-lg sm:text-xl ${viraSuit.color} opacity-85">${viraSuit.symbol}</div>
+            <span class="text-[8px] font-extrabold uppercase tracking-wider text-slate-400 self-start">Vira</span>
+          `;
+        }
+      }
+
+      // Mão do Oponente
+      el.cpuHand.innerHTML = state.opponentHand.map(() => `
+        <div class="w-8 h-11 sm:w-10 sm:h-14 card-back rounded-md shadow"></div>
+      `).join('');
+      el.cpuStatusTag.textContent = state.turn === 'OPPONENT'
+        ? `${oppName} jogando...`
+        : `${oppName} • ${state.opponentHand.length} cartas`;
+
+      // Monte de Compra
+      el.deckCount.textContent = state.deck.length;
+      if (state.turn === 'PLAYER' && state.phase === 'DRAW') {
+        el.deckPile.classList.add('action-highlight');
+      } else {
+        el.deckPile.classList.remove('action-highlight');
+      }
+
+      // Monte de Descarte (Lixo)
+      const topDiscard = state.discardPile[state.discardPile.length - 1];
+      if (topDiscard) {
+        const suit = getSuitObj(topDiscard.suit);
+        const jokerClass = isJoker(topDiscard) ? 'joker-card' : '';
+        const highlightClass = (state.turn === 'PLAYER' && state.phase === 'DRAW') ? 'action-highlight' : '';
+        el.discardSlot.className = `relative w-20 h-28 sm:w-24 sm:h-34 rounded-xl flex items-center justify-center transition ${highlightClass}`;
+        el.discardSlot.innerHTML = `
+          <div class="playing-card ${jokerClass} w-full h-full p-2 select-none">
+            <div class="flex flex-col items-start leading-none ${suit.color}">
+              <span class="text-base sm:text-lg font-extrabold">${topDiscard.label}</span>
+              <span class="text-sm sm:text-base">${suit.symbol}</span>
+            </div>
+            <div class="self-center text-2xl sm:text-3xl ${suit.color}">${suit.symbol}</div>
+            ${isJoker(topDiscard) ? '<span class="w-full text-center bg-amber-500 text-slate-950 rounded px-0.5 py-[1px] text-[8px] font-black uppercase tracking-wider">Coringa</span>' : ''}
+          </div>
+        `;
+      } else {
+        el.discardSlot.className = 'relative w-20 h-28 sm:w-24 sm:h-34 rounded-xl border-2 border-dashed border-white/25 bg-black/15 flex items-center justify-center transition';
+        el.discardSlot.innerHTML = '<span class="text-xs text-white/35 font-medium">Vazio</span>';
+      }
+
+      // Banner de Status
+      updateStatusBanner();
+
+      // Mão do Jogador
+      renderPlayerHand();
+
+      // Barra de Reordenação
+      const selIdx = state.playerHand.findIndex(c => c.id === state.selectedCardId);
+      if (selIdx !== -1) {
+        el.reorderBar.classList.remove('opacity-0', 'pointer-events-none');
+        el.btnMoveLeft.disabled = selIdx === 0;
+        el.btnMoveRight.disabled = selIdx === state.playerHand.length - 1;
+        el.btnMoveLeft.style.opacity = selIdx === 0 ? '0.4' : '1';
+        el.btnMoveRight.style.opacity = selIdx === state.playerHand.length - 1 ? '0.4' : '1';
+      } else {
+        el.reorderBar.classList.add('opacity-0', 'pointer-events-none');
+      }
+
+      // Botões de Ação
+      el.sortLabel.textContent = state.sortMode === 'SUIT' ? 'Naipe' : 'Valor';
+
+      const canDiscard = state.turn === 'PLAYER' && state.phase === 'DISCARD' && state.selectedCardId !== null;
+      el.btnDiscard.disabled = !canDiscard;
+
+      const winResult = (state.turn === 'PLAYER' && state.phase === 'DISCARD')
+        ? checkCanWinWith10(state.playerHand, state.selectedCardId)
+        : null;
+
+      el.btnBater.disabled = !winResult;
+      if (winResult) {
+        el.btnBater.textContent = winResult.points === 3 ? 'Bater 10 (+3)!' : 'Bater (+1)!';
+        el.btnBater.classList.add('action-highlight');
+      } else {
+        el.btnBater.textContent = 'Bater!';
+        el.btnBater.classList.remove('action-highlight');
+      }
+    }
+
+    function updateStatusBanner() {
+      const oppName = state.mode === 'CPU' ? 'a CPU' : 'seu amigo';
+      if (state.turn === 'PLAYER') {
+        el.statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+        if (state.phase === 'DRAW') {
+          el.statusText.textContent = 'Sua vez: compre do Monte ou do Lixo';
+        } else {
+          const canWin = checkCanWinWith10(state.playerHand, state.selectedCardId);
+          if (canWin) {
+            el.statusText.textContent = canWin.points === 3
+              ? 'JOGO DE 10 CARTAS! Toque em "Bater 10 (+3)!"'
+              : 'Você já tem jogo! Toque em "Bater (+1)!"';
+          } else {
+            el.statusText.textContent = 'Organize suas cartas e selecione 1 para descartar';
+          }
+        }
+      } else if (state.turn === 'OPPONENT') {
+        el.statusDot.className = 'w-2 h-2 rounded-full bg-sky-400';
+        el.statusText.textContent = `Aguardando ${oppName} jogar...`;
+      } else {
+        el.statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        el.statusText.textContent = 'Rodada encerrada';
+      }
+    }
+
+    function renderPlayerHand() {
+      const count = state.playerHand.length;
+      const tenClass = count >= 10 ? 'hand-ten' : '';
+
+      el.playerHand.innerHTML = state.playerHand.map((card, index) => {
+        const suit = getSuitObj(card.suit);
+        const isSelected = card.id === state.selectedCardId;
+        const jokerCard = isJoker(card);
+
+        return `
+          <div
+            data-id="${card.id}"
+            data-index="${index}"
+            draggable="true"
+            class="playing-card hand-card-responsive ${tenClass} ${isSelected ? 'selected' : ''} ${jokerCard ? 'joker-card' : ''} p-1 sm:p-2 select-none"
+            style="z-index: ${index + 1};"
+          >
+            <div class="flex flex-col items-start leading-none ${suit.color}">
+              <span class="text-xs sm:text-lg font-extrabold tracking-tighter">${card.label}</span>
+              <span class="text-[11px] sm:text-base">${suit.symbol}</span>
+            </div>
+            <div class="self-center text-lg sm:text-3xl ${suit.color} opacity-90">
+              ${suit.symbol}
+            </div>
+            ${jokerCard ? '<span class="w-full text-center bg-amber-500 text-slate-950 rounded px-0.5 py-[1px] text-[6px] sm:text-[8px] font-black uppercase tracking-tighter sm:tracking-wider shadow-sm">Coringa</span>' : ''}
+          </div>
+        `;
+      }).join('');
+
+      const cardEls = el.playerHand.querySelectorAll('.playing-card');
+      cardEls.forEach(cardEl => {
+        cardEl.addEventListener('click', () => {
+          handleSelectCard(cardEl.dataset.id);
+        });
+
+        cardEl.addEventListener('dragstart', (e) => {
+          state.draggedIndex = Number(cardEl.dataset.index);
+          e.dataTransfer.effectAllowed = 'move';
+        });
+
+        cardEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        });
+
+        cardEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const targetIndex = Number(cardEl.dataset.index);
+          if (state.draggedIndex !== null && state.draggedIndex !== targetIndex) {
+            const [moved] = state.playerHand.splice(state.draggedIndex, 1);
+            state.playerHand.splice(targetIndex, 0, moved);
+            state.draggedIndex = null;
+            sfx.cardSelect();
+            renderAll();
+          }
+        });
+      });
+    }
+
+    // --- EVENT LISTENERS GERAIS ---
+    el.deckPile.addEventListener('click', handleDrawFromDeck);
+    el.discardSlot.addEventListener('click', handleDrawFromDiscard);
+    el.btnDiscard.addEventListener('click', handleDiscardSelected);
+    el.btnBater.addEventListener('click', handlePlayerBater);
+    el.btnSort.addEventListener('click', () => sortPlayerHand());
+    el.btnMoveLeft.addEventListener('click', () => moveSelectedCard(-1));
+    el.btnMoveRight.addEventListener('click', () => moveSelectedCard(1));
+
+    el.btnNextRound.addEventListener('click', () => {
+      if (state.mode === 'CPU') {
+        if (state.matchOver) {
+          startCpuMatch();
+        } else {
+          startCpuRound();
+        }
+      } else {
+        startNextOnlineRound();
+      }
+    });
+
+    // Lobby e Controles Online
+    el.btnModeMenu.addEventListener('click', () => {
+      el.modalLobby.classList.remove('hidden');
+      el.lobbyErrorMsg.classList.add('hidden');
+    });
+
+    el.btnCloseLobby.addEventListener('click', () => {
+      el.modalLobby.classList.add('hidden');
+    });
+
+    el.btnPlayCpu.addEventListener('click', startCpuMatch);
+    el.btnCreateRoom.addEventListener('click', handleCreateOnlineRoom);
+    el.btnJoinRoom.addEventListener('click', handleJoinOnlineRoom);
+
+    el.btnCopyCode.addEventListener('click', () => {
+      if (state.roomCode) copyTextToClipboard(state.roomCode);
+    });
+
+    el.btnRoomPill.addEventListener('click', () => {
+      if (state.roomCode) copyTextToClipboard(state.roomCode);
+    });
+
+    // Modal de Regras
+    el.btnRules.addEventListener('click', () => {
+      el.modalRules.classList.remove('hidden');
+      el.modalRules.classList.add('flex');
+    });
+    const closeRules = () => {
+      el.modalRules.classList.add('hidden');
+      el.modalRules.classList.remove('flex');
+    };
+    el.btnCloseRules.addEventListener('click', closeRules);
+    el.btnOkRules.addEventListener('click', closeRules);
+
+    // Controle de Som
+    el.btnSound.addEventListener('click', () => {
+      sfx.enabled = !sfx.enabled;
+      el.iconSoundOn.classList.toggle('hidden', !sfx.enabled);
+      el.iconSoundOff.classList.toggle('hidden', sfx.enabled);
+      if (sfx.enabled) sfx.cardSelect();
+    });
+
+    // --- CONFIGURAÇÃO DE APLICATIVO INSTALÁVEL (PWA) ---
+    let deferredInstallPrompt = null;
+
+    function setupPwaManifest() {
+      try {
+        const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#163829"/><rect x="126" y="86" width="260" height="340" rx="28" fill="#ffffff"/><text x="256" y="235" font-family="sans-serif" font-size="110" font-weight="bold" fill="#e11d48" text-anchor="middle">A♥</text><rect x="156" y="345" width="200" height="44" rx="10" fill="#f59e0b"/><text x="256" y="375" font-family="sans-serif" font-size="26" font-weight="900" fill="#0f172a" text-anchor="middle">CACHETA</text></svg>`;
+        const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+
+        const manifest = {
+          name: 'Cacheta • Jogo de Cartas',
+          short_name: 'Cacheta',
+          description: 'Jogo de Cacheta para celular e PC com modo CPU e Online.',
+          start_url: window.location.href,
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#163829',
+          theme_color: '#163829',
+          icons: [
+            { src: iconUrl, sizes: '192x192', type: 'image/svg+xml' },
+            { src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }
+          ]
+        };
+
+        const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = URL.createObjectURL(manifestBlob);
+        document.head.appendChild(manifestLink);
+
+        const appleIcon = document.createElement('link');
+        appleIcon.rel = 'apple-touch-icon';
+        appleIcon.href = iconUrl;
+        document.head.appendChild(appleIcon);
+      } catch (e) {}
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      el.btnInstallApp.classList.remove('hidden');
+    });
+
+    async function triggerAppInstall() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          el.btnInstallApp.classList.add('hidden');
+          showToast('Aplicativo instalado!');
+        }
+        deferredInstallPrompt = null;
+      } else {
+        el.modalInstallHelp.classList.remove('hidden');
+        el.modalInstallHelp.classList.add('flex');
+      }
+    }
+
+    el.btnInstallApp.addEventListener('click', triggerAppInstall);
+    el.btnLobbyInstall.addEventListener('click', triggerAppInstall);
+
+    const closeInstallHelp = () => {
+      el.modalInstallHelp.classList.add('hidden');
+      el.modalInstallHelp.classList.remove('flex');
+    };
+    el.btnCloseInstallHelp.addEventListener('click', closeInstallHelp);
+    el.btnOkInstallHelp.addEventListener('click', closeInstallHelp);
+
+    // Inicializa autenticação online em segundo plano e prepara a mesa
+    window.addEventListener('DOMContentLoaded', () => {
+      setupPwaManifest();
+      initOnlineBackend();
+      const { deck, p1, p2, vira } = buildUniqueDeal();
+      state.deck = deck;
+      state.playerHand = p1;
+      state.opponentHand = p2;
+      state.vira = vira;
+      state.discardPile = [state.deck.pop()];
+      const nextVal = state.vira.val === 13 ? 1 : state.vira.val + 1;
+      state.jokerDef = { suit: state.vira.suit, val: nextVal };
+      sortPlayerHand('SUIT', false);
+      renderAll();
+    });
+  </script>
+</body>
+</html>
